@@ -1,4 +1,12 @@
 
+const dns = require('dns');
+
+// Fix MongoDB Atlas SRV DNS resolution on local development machines.
+// Use Google DNS and Cloudflare DNS instead of the router's DNS resolver.
+if (process.env.NODE_ENV !== 'production') {
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
+}
+
 require('dotenv').config();
 
 const express = require('express');
@@ -14,7 +22,7 @@ const allowedOrigins = [
   'https://neqasel-frontend.vercel.app',
 ];
 
-// Extra origins, comma-separated, e.g. CLIENT_URLS=https://neqasel.com,https://www.neqasel.com
+// Extra origins, comma-separated.
 [process.env.CLIENT_URL_LOCAL, process.env.CLIENT_URLS]
   .filter(Boolean)
   .flatMap((value) => value.split(','))
@@ -23,7 +31,8 @@ const allowedOrigins = [
   .forEach((origin) => allowedOrigins.push(origin));
 
 // Vercel preview deployments of this project.
-const vercelPreview = /^https:\/\/neqasel-frontend-[a-z0-9-]+-evansmurangiris-projects\.vercel\.app$/;
+const vercelPreview =
+  /^https:\/\/neqasel-frontend-[a-z0-9-]+-evansmurangiris-projects\.vercel\.app$/;
 
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -31,7 +40,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(
   cors({
     origin(origin, callback) {
-      // Server-to-server calls (Safaricom callback, MT5 EA, curl) send no Origin.
+      // Server-to-server calls have no Origin header.
       if (!origin) return callback(null, true);
 
       if (allowedOrigins.includes(origin) || vercelPreview.test(origin)) {
@@ -72,14 +81,22 @@ app.use((req, res) => {
   });
 });
 
-// Error handler: malformed JSON and unexpected errors return JSON, not an HTML page.
+// Error handler
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') {
-    return res.status(400).json({ success: false, message: 'Invalid JSON body.' });
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid JSON body.',
+    });
   }
+
   console.error('Unhandled error:', err);
-  return res.status(err.status || 500).json({ success: false, message: 'Server error.' });
+
+  return res.status(err.status || 500).json({
+    success: false,
+    message: 'Server error.',
+  });
 });
 
 const PORT = process.env.PORT || 5000;
