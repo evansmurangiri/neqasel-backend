@@ -1,3 +1,4 @@
+
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
@@ -7,6 +8,7 @@ const userSchema = new mongoose.Schema({
     required: [true, 'Name is required'],
     trim: true,
   },
+
   email: {
     type: String,
     required: [true, 'Email is required'],
@@ -14,40 +16,47 @@ const userSchema = new mongoose.Schema({
     lowercase: true,
     trim: true,
   },
+
   password: {
     type: String,
     required: [true, 'Password is required'],
     minlength: 6,
     select: false,
   },
+
   phone: {
     type: String,
     trim: true,
   },
+
   googleId: {
     type: String,
   },
+
   avatar: {
     type: String,
   },
+
   role: {
     type: String,
     enum: ['user', 'admin'],
     default: 'user',
   },
+
   purchases: [
     {
       productKey: String,
       productName: String,
       amount: Number,
-      paidAt: { type: Date, default: Date.now },
+      paidAt: {
+        type: Date,
+        default: Date.now,
+      },
       mpesaReceiptNumber: String,
-<<<<<<< HEAD
-      orderId: String, // makes the purchase entry idempotent per order
-=======
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
-    }
+      orderId: String,
+    },
   ],
+
   createdAt: {
     type: Date,
     default: Date.now,
@@ -56,8 +65,13 @@ const userSchema = new mongoose.Schema({
 
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) return next();
-  this.password = await bcrypt.hash(this.password, 12);
-  next();
+
+  try {
+    this.password = await bcrypt.hash(this.password, 12);
+    next();
+  } catch (error) {
+    next(error);
+  }
 });
 
 userSchema.methods.comparePassword = async function (candidatePassword) {

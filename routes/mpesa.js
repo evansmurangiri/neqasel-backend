@@ -1,314 +1,455 @@
+
 const express = require('express');
-const crypto = require('crypto');
-const { stkPush } = require('../utils/mpesa');
+const { stkPush, stkQuery } = require('../utils/mpesa');
 const Order = require('../models/Order');
-<<<<<<< HEAD
 const { protect } = require('../middleware/auth');
 const { getProduct } = require('../utils/catalog');
 const { markOrderPaid, newOrderRef } = require('../utils/orders');
-const { stkQuery } = require('../utils/mpesa');
 
 const router = express.Router();
 
-=======
-const User = require('../models/User');
-const { protect } = require('../middleware/auth');
+const QUERY_AFTER_MS = 12 * 1000;
+const QUERY_EVERY_MS = 8 * 1000;
+const QUERY_UNTIL_MS = 60 * 60 * 1000;
 
-const router = express.Router();
+/**
+ * Normalize Kenyan phone numbers.
+ */
+const normalizePhone = (phone) => {
+  if (!phone) {
+    throw new Error('Phone number is required.');
+  }
 
-const PRODUCTS = {
-  comrades: {
-    name: 'Comrades Masterset',
-    amount: 5000,
-    file: 'comrades-masterset.zip',
-  },
-  majiq: {
-    name: 'MasterSet Majiq',
-    amount: 14499,
-    file: 'masterset-majiq.zip',
-  },
+  let formatted = String(phone).replace(/\D/g, '');
+
+  if (formatted.startsWith('0')) {
+    formatted = `254${formatted.slice(1)}`;
+  } else if (
+    (formatted.startsWith('7') || formatted.startsWith('1')) &&
+    formatted.length === 9
+  ) {
+    formatted = `254${formatted}`;
+  }
+
+  if (!/^254[17]\d{8}$/.test(formatted)) {
+    throw new Error('Invalid Kenyan phone number format.');
+  }
+
+  return formatted;
 };
 
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
 /**
- * ================================
- * STK PUSH INITIATION (FIXED SAFE)
- * ================================
+ * Safaricom callback acknowledgement.
+ */
+const acknowledgeCallback = (res) => {
+  return res.json({
+    ResultCode: 0,
+    ResultDesc: 'Accepted',
+  });
+};
+
+/**
+ * Initiate M-Pesa STK Push.
+ * Prices always come from the server catalogue.
  */
 router.post('/pay', protect, async (req, res) => {
+  let order = null;
+
   try {
-    console.log('📩 STK INIT REQUEST:', req.body);
+    const { phone, productKey } = req.body || {};
 
-    const { phone, productKey } = req.body;
-
-<<<<<<< HEAD
-    // Price is ALWAYS taken from the server-side catalogue, never from the browser.
-    const product = await getProduct(productKey);
-    if (!product || !product.active) {
-=======
-    const product = PRODUCTS[productKey];
-    if (!product) {
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid product.',
-      });
-    }
-
-<<<<<<< HEAD
-    // The buyer must confirm the bot's recommended conditions (spread, leverage, equity ...).
-    if (product.requirements?.length && req.body.acceptedRequirements !== true) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please confirm that you have read and meet the requirements for this bot.',
-      });
-    }
-
-=======
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
-    /**
-     * 🔥 SAFE AUTH CHECK (PREVENTS 500 ERROR)
-     */
     if (!req.user || !req.user._id) {
-      console.log('❌ AUTH FAILED: req.user missing');
-
       return res.status(401).json({
         success: false,
         message: 'Unauthorized. Please login again.',
       });
     }
 
-    // FORMAT PHONE
-    let formattedPhone = phone.replace(/\D/g, '');
-
-    if (formattedPhone.startsWith('0')) {
-      formattedPhone = '254' + formattedPhone.slice(1);
-    }
-
-    if (formattedPhone.startsWith('7') && formattedPhone.length === 9) {
-      formattedPhone = '254' + formattedPhone;
-    }
-
-    if (formattedPhone.length !== 12) {
+    if (!phone || !productKey) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid phone number format.',
+        message: 'Phone number and product are required.',
       });
     }
 
-    console.log('📱 Formatted phone:', formattedPhone);
+    const product = await getProduct(productKey);
 
-    /**
-     * CREATE ORDER
-     */
-    const order = await Order.create({
+    if (!product || !product.active) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid product.',
+      });
+    }
+
+    if (
+      product.requirements?.length &&
+      req.body.acceptedRequirements !== true
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Please confirm that you have read and meet the requirements for this bot.',
+      });
+    }
+
+    let formattedPhone;
+
+    try {
+      formattedPhone = normalizePhone(phone);
+    } catch (phoneError) {
+      return res.status(400).json({
+        success: false,
+        message: phoneError.message,
+      });
+    }
+
+    const amount = Number(product.priceKes);
+
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      console.error('Invalid catalogue price:', productKey, product.priceKes);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Product price is incorrectly configured.',
+      });
+    }
+
+    // Create pending order using trusted server-side data.
+    order = await Order.create({
       user: req.user._id,
       productKey,
       productName: product.name,
-<<<<<<< HEAD
-      amount: product.priceKes,
+      amount,
       currency: 'KES',
       paymentMethod: 'mpesa',
       orderRef: newOrderRef(),
       phone: formattedPhone,
       status: 'pending',
-      requirementsAcceptedAt: product.requirements?.length ? new Date() : undefined,
-=======
-      amount: product.amount,
-      phone: formattedPhone,
-      status: 'pending',
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
+      requirementsAcceptedAt: product.requirements?.length
+        ? new Date()
+        : undefined,
     });
 
-    console.log('🧾 Order created:', order._id.toString());
+    console.log('M-Pesa order created:', order._id.toString());
 
-    /**
-     * STK PUSH
-     */
-    const stkResponse = await stkPush({
-      phone: formattedPhone,
-<<<<<<< HEAD
-      amount: product.priceKes,
-=======
-      amount: product.amount,
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
-      orderId: order._id.toString(),
-      description: `${product.name} Purchase`,
-    });
+    let stkResponse;
 
-    console.log('📲 STK RESPONSE:', stkResponse);
+    try {
+      stkResponse = await stkPush({
+        phone: formattedPhone,
+        amount,
+        orderId: order._id.toString(),
+        description: `${product.name} Purchase`,
+      });
+    } catch (stkError) {
+      // A network timeout does not prove Safaricom rejected the request.
+      // Keep the order pending for reconciliation.
+      await Order.updateOne(
+        { _id: order._id, status: 'pending' },
+        {
+          $set: {
+            adminNote:
+              'STK initiation could not be confirmed. Check Daraja before taking further action.',
+          },
+        }
+      );
 
-    if (!stkResponse || stkResponse.ResponseCode !== '0') {
-      order.status = 'failed';
-      await order.save();
+      console.error('STK initiation uncertain:', stkError.message);
 
-      return res.status(400).json({
+      return res.status(502).json({
         success: false,
-        message: stkResponse?.ResponseDescription || 'STK Push failed.',
+        orderId: order._id,
+        orderRef: order.orderRef,
+        message:
+          'We could not confirm the STK request. Please check your M-Pesa messages and contact support before trying again.',
       });
     }
 
-    order.checkoutRequestId =
-      stkResponse.CheckoutRequestID || stkResponse.CheckoutRequestId;
+    if (
+      !stkResponse ||
+      stkResponse.ResponseCode !== '0' ||
+      !stkResponse.CheckoutRequestID ||
+      !stkResponse.MerchantRequestID
+    ) {
+      await Order.updateOne(
+        { _id: order._id, status: 'pending' },
+        {
+          $set: {
+            status: 'failed',
+            adminNote: 'Daraja did not accept the STK Push request.',
+          },
+        }
+      );
 
+      return res.status(400).json({
+        success: false,
+        message:
+          stkResponse?.ResponseDescription ||
+          'Safaricom did not accept the STK Push request.',
+      });
+    }
+
+    order.checkoutRequestId = stkResponse.CheckoutRequestID;
     order.merchantRequestId = stkResponse.MerchantRequestID;
 
     await order.save();
 
-    console.log('✅ STK SENT SUCCESSFULLY');
+    console.log('STK Push accepted:', {
+      orderId: order._id.toString(),
+      checkoutRequestId: order.checkoutRequestId,
+    });
 
     return res.json({
       success: true,
       checkoutRequestId: order.checkoutRequestId,
       orderId: order._id,
+      orderRef: order.orderRef,
     });
-
   } catch (err) {
-    console.error('❌ STK PUSH ERROR:', err);
+    console.error('STK PUSH ERROR:', err);
+
+    // Do not automatically mark an order failed here:
+    // the request may have reached Safaricom before a local error occurred.
+    if (order) {
+      try {
+        await Order.updateOne(
+          { _id: order._id, status: 'pending' },
+          {
+            $set: {
+              adminNote:
+                'Unexpected error during STK initiation. Payment requires reconciliation.',
+            },
+          }
+        );
+      } catch (updateError) {
+        console.error(
+          'Could not update order after STK error:',
+          updateError.message
+        );
+      }
+    }
 
     return res.status(500).json({
       success: false,
-      message: 'Payment initiation failed.',
-      error: err.message,
+      message: 'Payment initiation failed. Please contact support if you received an M-Pesa prompt.',
+      orderId: order?._id || null,
     });
   }
 });
 
 /**
- * ================================
- * CALLBACK (SAFE - NO CRASH)
- * ================================
+ * M-Pesa callback.
+ *
+ * An order is completed only when:
+ * 1. CheckoutRequestID matches an existing order.
+ * 2. Safaricom reports a successful transaction.
+ * 3. A non-empty M-Pesa receipt is supplied.
+ * 4. The amount exactly matches the order amount.
+ *
+ * markOrderPaid performs atomic, idempotent completion.
  */
 router.post('/callback', async (req, res) => {
   try {
-    console.log('📥 CALLBACK RECEIVED:', JSON.stringify(req.body, null, 2));
-
     const stkCallback = req.body?.Body?.stkCallback;
 
     if (!stkCallback) {
-      return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+      console.warn('Invalid M-Pesa callback payload.');
+      return acknowledgeCallback(res);
     }
 
     const checkoutId = stkCallback.CheckoutRequestID;
-    const resultCode = stkCallback.ResultCode;
+
+    if (!checkoutId) {
+      console.warn('M-Pesa callback missing CheckoutRequestID.');
+      return acknowledgeCallback(res);
+    }
+
+    const resultCode = Number(stkCallback.ResultCode);
+
+    if (!Number.isInteger(resultCode)) {
+      console.warn('Invalid M-Pesa callback ResultCode:', stkCallback.ResultCode);
+      return acknowledgeCallback(res);
+    }
 
     const order = await Order.findOne({
       checkoutRequestId: checkoutId,
+      paymentMethod: 'mpesa',
     });
 
     if (!order) {
-      return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+      console.warn('Callback received for unknown checkout:', checkoutId);
+      return acknowledgeCallback(res);
     }
 
-    if (resultCode === 0) {
-      const meta = stkCallback.CallbackMetadata?.Item || [];
-
-<<<<<<< HEAD
-      const receipt = meta.find((i) => i.Name === 'MpesaReceiptNumber')?.Value;
-      const paidAmount = Number(meta.find((i) => i.Name === 'Amount')?.Value);
-
-      // Safaricom callbacks are unsigned: never unlock a product for less than the price.
-      if (!Number.isFinite(paidAmount) || paidAmount < order.amount) {
-        console.error('❌ AMOUNT MISMATCH - order not completed:', order._id.toString(), paidAmount, order.amount);
-        await Order.updateOne(
-          { _id: order._id, status: 'pending' },
-          { $set: { adminNote: `M-Pesa callback amount mismatch (got ${paidAmount}, expected ${order.amount})` } }
-        );
-        return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
-      }
-
-      // Atomic + idempotent: duplicate callbacks cannot double-complete or double-issue.
-      const done = await markOrderPaid(order._id, {
-        fromStatuses: ['pending'],
-        set: { mpesaReceiptNumber: receipt, verifiedVia: 'callback' },
-      });
-
-      if (!done && receipt) {
-        // Order was already completed (e.g. by the STK Query fallback): just record the receipt.
-        await Order.updateOne(
-          { _id: order._id, status: 'completed', $or: [{ mpesaReceiptNumber: { $exists: false } }, { mpesaReceiptNumber: null }] },
-          { $set: { mpesaReceiptNumber: receipt } }
-        );
-      }
-
-      console.log(done ? '💰 PAYMENT COMPLETED' : 'ℹ️ Duplicate/late callback ignored');
-    } else {
-      // Only a still-pending order can fail; never overwrite a completed one.
-      await Order.updateOne({ _id: order._id, status: 'pending' }, { $set: { status: 'failed' } });
-=======
-      const receipt = meta.find(
-        (i) => i.Name === 'MpesaReceiptNumber'
-      )?.Value;
-
-      order.status = 'completed';
-      order.mpesaReceiptNumber = receipt;
-      order.paidAt = new Date();
-      order.downloadToken = crypto.randomBytes(32).toString('hex');
-
-      await order.save();
-
-      await User.findByIdAndUpdate(order.user, {
-        $push: {
-          purchases: {
-            productKey: order.productKey,
-            productName: order.productName,
-            amount: order.amount,
-            paidAt: new Date(),
-            mpesaReceiptNumber: receipt,
-          },
+    // Safaricom reports a failed or cancelled payment.
+    if (resultCode !== 0) {
+      const failed = await Order.updateOne(
+        {
+          _id: order._id,
+          status: 'pending',
         },
+        {
+          $set: {
+            status: 'failed',
+            adminNote: `M-Pesa payment failed. ResultCode: ${resultCode}. ${String(
+              stkCallback.ResultDesc || ''
+            ).slice(0, 200)}`,
+          },
+        }
+      );
+
+      console.log('M-Pesa payment failure callback:', {
+        orderId: order._id.toString(),
+        resultCode,
+        modified: failed.modifiedCount,
       });
 
-      console.log('💰 PAYMENT COMPLETED');
-
-    } else {
-      order.status = 'failed';
-      await order.save();
-
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
-      console.log('❌ PAYMENT FAILED');
+      return acknowledgeCallback(res);
     }
 
-    return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+    const items = stkCallback.CallbackMetadata?.Item || [];
 
+    const receiptValue = items.find(
+      (item) => item.Name === 'MpesaReceiptNumber'
+    )?.Value;
+
+    const amountValue = items.find(
+      (item) => item.Name === 'Amount'
+    )?.Value;
+
+    const receipt =
+      receiptValue === undefined || receiptValue === null
+        ? ''
+        : String(receiptValue).trim();
+
+    const paidAmount = Number(amountValue);
+    const expectedAmount = Number(order.amount);
+
+    // Require receipt and exact payment amount.
+    if (
+      !receipt ||
+      !Number.isFinite(paidAmount) ||
+      !Number.isFinite(expectedAmount) ||
+      paidAmount !== expectedAmount
+    ) {
+      console.error('M-Pesa payment verification failed:', {
+        orderId: order._id.toString(),
+        receiptPresent: Boolean(receipt),
+        paidAmount,
+        expectedAmount,
+      });
+
+      await Order.updateOne(
+        {
+          _id: order._id,
+          status: 'pending',
+        },
+        {
+          $set: {
+            adminNote: `M-Pesa verification failed. Receipt present: ${Boolean(
+              receipt
+            )}; received amount: ${paidAmount}; expected amount: ${expectedAmount}.`,
+          },
+        }
+      );
+
+      // Acknowledge the callback but never complete the order.
+      return acknowledgeCallback(res);
+    }
+
+    // Complete only pending orders, atomically.
+    const completedOrder = await markOrderPaid(order._id, {
+      fromStatuses: ['pending'],
+      set: {
+        mpesaReceiptNumber: receipt,
+        verifiedVia: 'callback',
+      },
+    });
+
+    if (completedOrder) {
+      console.log('M-Pesa payment successfully verified:', {
+        orderId: order._id.toString(),
+        receipt,
+        amount: paidAmount,
+      });
+    } else {
+      // A duplicate callback may arrive after completion.
+      const existing = await Order.findById(order._id);
+
+      if (existing?.status === 'completed') {
+        // Only attach a receipt if the completed order has none.
+        await Order.updateOne(
+          {
+            _id: order._id,
+            status: 'completed',
+            $or: [
+              { mpesaReceiptNumber: { $exists: false } },
+              { mpesaReceiptNumber: null },
+              { mpesaReceiptNumber: '' },
+            ],
+          },
+          {
+            $set: {
+              mpesaReceiptNumber: receipt,
+              verifiedVia: 'callback',
+            },
+          }
+        );
+
+        console.log('Duplicate M-Pesa callback safely handled:', {
+          orderId: order._id.toString(),
+        });
+      } else {
+        console.warn('M-Pesa callback did not complete the order:', {
+          orderId: order._id.toString(),
+          status: existing?.status,
+        });
+      }
+    }
+
+    return acknowledgeCallback(res);
   } catch (err) {
-    console.error('❌ CALLBACK ERROR:', err);
+    console.error('M-Pesa callback processing error:', err);
 
-    return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+    // Signal an internal processing failure instead of falsely acknowledging it.
+    return res.status(500).json({
+      ResultCode: 1,
+      ResultDesc: 'Callback processing failed.',
+    });
   }
 });
 
 /**
- * ================================
- * STATUS CHECK (SAFE)
- * ================================
- */
-<<<<<<< HEAD
-/**
- * Decide what Daraja's STK Query answer means.
- *  ResultCode "0"                  -> paid
- *  any other ResultCode            -> failed / cancelled / wrong PIN / insufficient funds ...
- *  no ResultCode (errorCode ...)   -> still being processed by the customer
+ * Interpret Safaricom STK Query response.
+ *
+ * This is informational only.
+ * STK Query does not independently complete or fail an order.
  */
 const interpretStkQuery = (data) => {
-  if (!data || data.ResultCode === undefined || data.ResultCode === null || data.ResultCode === '') return 'pending';
+  if (
+    !data ||
+    data.ResultCode === undefined ||
+    data.ResultCode === null ||
+    data.ResultCode === ''
+  ) {
+    return 'pending';
+  }
+
   return String(data.ResultCode) === '0' ? 'paid' : 'failed';
 };
 
-const QUERY_AFTER_MS = 12 * 1000;   // give the normal callback a head start
-const QUERY_EVERY_MS = 8 * 1000;    // never hammer Safaricom
-const QUERY_UNTIL_MS = 60 * 60 * 1000;
-
+/**
+ * Check payment status.
+ *
+ * STK Query is used for status visibility.
+ * The verified callback remains the authority for completing orders.
+ */
 router.get('/status/:checkoutRequestId', protect, async (req, res) => {
   try {
     let order = await Order.findOne({
-=======
-router.get('/status/:checkoutRequestId', protect, async (req, res) => {
-  try {
-    const order = await Order.findOne({
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       checkoutRequestId: req.params.checkoutRequestId,
-      user: req.user?._id,
+      user: req.user._id,
+      paymentMethod: 'mpesa',
     });
 
     if (!order) {
@@ -318,34 +459,76 @@ router.get('/status/:checkoutRequestId', protect, async (req, res) => {
       });
     }
 
-<<<<<<< HEAD
-    // The callback can be lost (tunnel down, server asleep). Ask Safaricom directly instead of waiting forever.
-    const age = Date.now() - new Date(order.createdAt).getTime();
-    if (order.status === 'pending' && age > QUERY_AFTER_MS && age < QUERY_UNTIL_MS) {
+    const createdAt = new Date(order.createdAt).getTime();
+    const age = Date.now() - createdAt;
+
+    if (
+      order.status === 'pending' &&
+      Number.isFinite(age) &&
+      age > QUERY_AFTER_MS &&
+      age < QUERY_UNTIL_MS &&
+      order.checkoutRequestId
+    ) {
+      // Atomically limit simultaneous and frequent STK queries.
+      const now = new Date();
+
       const claimed = await Order.findOneAndUpdate(
         {
           _id: order._id,
           status: 'pending',
-          $or: [{ lastQueryAt: { $exists: false } }, { lastQueryAt: null }, { lastQueryAt: { $lt: new Date(Date.now() - QUERY_EVERY_MS) } }],
+          $or: [
+            { lastQueryAt: { $exists: false } },
+            { lastQueryAt: null },
+            {
+              lastQueryAt: {
+                $lt: new Date(now.getTime() - QUERY_EVERY_MS),
+              },
+            },
+          ],
         },
-        { $set: { lastQueryAt: new Date() } },
-        { new: true }
+        {
+          $set: {
+            lastQueryAt: now,
+          },
+        },
+        {
+          new: true,
+        }
       );
 
       if (claimed) {
         try {
-          const verdict = interpretStkQuery(await stkQuery(order.checkoutRequestId));
-          if (verdict === 'paid') {
-            console.log('💰 PAYMENT CONFIRMED VIA STK QUERY:', order._id.toString());
-            await markOrderPaid(order._id, { fromStatuses: ['pending'], set: { verifiedVia: 'stk_query' } });
-          } else if (verdict === 'failed') {
-            console.log('❌ PAYMENT FAILED/CANCELLED (STK QUERY):', order._id.toString());
-            await Order.updateOne({ _id: order._id, status: 'pending' }, { $set: { status: 'failed' } });
-          }
-        } catch (qErr) {
-          console.error('STK QUERY ERROR (will retry):', qErr.message);
+          const queryResponse = await stkQuery(
+            claimed.checkoutRequestId
+          );
+
+          const verdict = interpretStkQuery(queryResponse);
+
+          console.log('M-Pesa STK Query result:', {
+            orderId: order._id.toString(),
+            verdict,
+            resultCode: queryResponse?.ResultCode,
+            resultDesc: queryResponse?.ResultDesc,
+          });
+
+          // Do not complete or fail the order here.
+          // The callback must verify receipt and amount first.
+        } catch (queryError) {
+          console.error(
+            'M-Pesa STK Query error:',
+            queryError.message
+          );
         }
+
+        // Always reload to reflect any callback that arrived during the query.
         order = await Order.findById(order._id);
+
+        if (!order) {
+          return res.status(404).json({
+            success: false,
+            message: 'Order not found.',
+          });
+        }
       }
     }
 
@@ -353,26 +536,19 @@ router.get('/status/:checkoutRequestId', protect, async (req, res) => {
       success: true,
       orderId: order._id,
       orderRef: order.orderRef,
-=======
-    return res.json({
-      success: true,
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       status: order.status,
       downloadToken:
         order.status === 'completed' ? order.downloadToken : null,
     });
-
   } catch (err) {
+    console.error('PAYMENT STATUS ERROR:', err);
+
     return res.status(500).json({
       success: false,
-      message: err.message,
+      message: 'Unable to check payment status.',
     });
   }
 });
 
-<<<<<<< HEAD
 module.exports = router;
 module.exports.interpretStkQuery = interpretStkQuery;
-=======
-module.exports = router;
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
