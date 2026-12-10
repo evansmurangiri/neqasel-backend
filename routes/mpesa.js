@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { stkPush } = require('../utils/mpesa');
 const Order = require('../models/Order');
+<<<<<<< HEAD
 const { protect } = require('../middleware/auth');
 const { getProduct } = require('../utils/catalog');
 const { markOrderPaid, newOrderRef } = require('../utils/orders');
@@ -9,6 +10,26 @@ const { stkQuery } = require('../utils/mpesa');
 
 const router = express.Router();
 
+=======
+const User = require('../models/User');
+const { protect } = require('../middleware/auth');
+
+const router = express.Router();
+
+const PRODUCTS = {
+  comrades: {
+    name: 'Comrades Masterset',
+    amount: 5000,
+    file: 'comrades-masterset.zip',
+  },
+  majiq: {
+    name: 'MasterSet Majiq',
+    amount: 14499,
+    file: 'masterset-majiq.zip',
+  },
+};
+
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
 /**
  * ================================
  * STK PUSH INITIATION (FIXED SAFE)
@@ -20,15 +41,21 @@ router.post('/pay', protect, async (req, res) => {
 
     const { phone, productKey } = req.body;
 
+<<<<<<< HEAD
     // Price is ALWAYS taken from the server-side catalogue, never from the browser.
     const product = await getProduct(productKey);
     if (!product || !product.active) {
+=======
+    const product = PRODUCTS[productKey];
+    if (!product) {
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       return res.status(400).json({
         success: false,
         message: 'Invalid product.',
       });
     }
 
+<<<<<<< HEAD
     // The buyer must confirm the bot's recommended conditions (spread, leverage, equity ...).
     if (product.requirements?.length && req.body.acceptedRequirements !== true) {
       return res.status(400).json({
@@ -37,6 +64,8 @@ router.post('/pay', protect, async (req, res) => {
       });
     }
 
+=======
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
     /**
      * 🔥 SAFE AUTH CHECK (PREVENTS 500 ERROR)
      */
@@ -76,6 +105,7 @@ router.post('/pay', protect, async (req, res) => {
       user: req.user._id,
       productKey,
       productName: product.name,
+<<<<<<< HEAD
       amount: product.priceKes,
       currency: 'KES',
       paymentMethod: 'mpesa',
@@ -83,6 +113,11 @@ router.post('/pay', protect, async (req, res) => {
       phone: formattedPhone,
       status: 'pending',
       requirementsAcceptedAt: product.requirements?.length ? new Date() : undefined,
+=======
+      amount: product.amount,
+      phone: formattedPhone,
+      status: 'pending',
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
     });
 
     console.log('🧾 Order created:', order._id.toString());
@@ -92,7 +127,11 @@ router.post('/pay', protect, async (req, res) => {
      */
     const stkResponse = await stkPush({
       phone: formattedPhone,
+<<<<<<< HEAD
       amount: product.priceKes,
+=======
+      amount: product.amount,
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       orderId: order._id.toString(),
       description: `${product.name} Purchase`,
     });
@@ -164,6 +203,7 @@ router.post('/callback', async (req, res) => {
     if (resultCode === 0) {
       const meta = stkCallback.CallbackMetadata?.Item || [];
 
+<<<<<<< HEAD
       const receipt = meta.find((i) => i.Name === 'MpesaReceiptNumber')?.Value;
       const paidAmount = Number(meta.find((i) => i.Name === 'Amount')?.Value);
 
@@ -195,6 +235,37 @@ router.post('/callback', async (req, res) => {
     } else {
       // Only a still-pending order can fail; never overwrite a completed one.
       await Order.updateOne({ _id: order._id, status: 'pending' }, { $set: { status: 'failed' } });
+=======
+      const receipt = meta.find(
+        (i) => i.Name === 'MpesaReceiptNumber'
+      )?.Value;
+
+      order.status = 'completed';
+      order.mpesaReceiptNumber = receipt;
+      order.paidAt = new Date();
+      order.downloadToken = crypto.randomBytes(32).toString('hex');
+
+      await order.save();
+
+      await User.findByIdAndUpdate(order.user, {
+        $push: {
+          purchases: {
+            productKey: order.productKey,
+            productName: order.productName,
+            amount: order.amount,
+            paidAt: new Date(),
+            mpesaReceiptNumber: receipt,
+          },
+        },
+      });
+
+      console.log('💰 PAYMENT COMPLETED');
+
+    } else {
+      order.status = 'failed';
+      await order.save();
+
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       console.log('❌ PAYMENT FAILED');
     }
 
@@ -212,6 +283,7 @@ router.post('/callback', async (req, res) => {
  * STATUS CHECK (SAFE)
  * ================================
  */
+<<<<<<< HEAD
 /**
  * Decide what Daraja's STK Query answer means.
  *  ResultCode "0"                  -> paid
@@ -230,6 +302,11 @@ const QUERY_UNTIL_MS = 60 * 60 * 1000;
 router.get('/status/:checkoutRequestId', protect, async (req, res) => {
   try {
     let order = await Order.findOne({
+=======
+router.get('/status/:checkoutRequestId', protect, async (req, res) => {
+  try {
+    const order = await Order.findOne({
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       checkoutRequestId: req.params.checkoutRequestId,
       user: req.user?._id,
     });
@@ -241,6 +318,7 @@ router.get('/status/:checkoutRequestId', protect, async (req, res) => {
       });
     }
 
+<<<<<<< HEAD
     // The callback can be lost (tunnel down, server asleep). Ask Safaricom directly instead of waiting forever.
     const age = Date.now() - new Date(order.createdAt).getTime();
     if (order.status === 'pending' && age > QUERY_AFTER_MS && age < QUERY_UNTIL_MS) {
@@ -275,6 +353,10 @@ router.get('/status/:checkoutRequestId', protect, async (req, res) => {
       success: true,
       orderId: order._id,
       orderRef: order.orderRef,
+=======
+    return res.json({
+      success: true,
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       status: order.status,
       downloadToken:
         order.status === 'completed' ? order.downloadToken : null,
@@ -288,5 +370,9 @@ router.get('/status/:checkoutRequestId', protect, async (req, res) => {
   }
 });
 
+<<<<<<< HEAD
 module.exports = router;
 module.exports.interpretStkQuery = interpretStkQuery;
+=======
+module.exports = router;
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c

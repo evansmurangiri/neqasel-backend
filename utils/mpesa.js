@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 
 const axios = require('axios');
 
@@ -92,13 +93,34 @@ const getAccessToken = async () => {
 
   try {
     console.log('Getting M-Pesa access token...');
+=======
+const axios = require('axios');
+
+const BASE_URL =
+  process.env.MPESA_ENV === 'production'
+    ? 'https://api.safaricom.co.ke'
+    : 'https://sandbox.safaricom.co.ke';
+
+/**
+ * =========================
+ * ACCESS TOKEN
+ * =========================
+ */
+const getAccessToken = async () => {
+  try {
+    console.log('🔐 Getting M-Pesa access token...');
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
 
     const credentials = Buffer.from(
       `${process.env.MPESA_CONSUMER_KEY}:${process.env.MPESA_CONSUMER_SECRET}`
     ).toString('base64');
 
     const response = await axios.get(
+<<<<<<< HEAD
       `${baseUrl}/oauth/v1/generate?grant_type=client_credentials`,
+=======
+      `${BASE_URL}/oauth/v1/generate?grant_type=client_credentials`,
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       {
         headers: {
           Authorization: `Basic ${credentials}`,
@@ -107,6 +129,7 @@ const getAccessToken = async () => {
       }
     );
 
+<<<<<<< HEAD
     if (!response.data?.access_token) {
       throw new Error('Daraja did not return an access token.');
     }
@@ -121,10 +144,27 @@ const getAccessToken = async () => {
     );
 
     throw new Error('Unable to obtain M-Pesa access token.');
+=======
+    console.log('✅ Access token received');
+
+    return response.data.access_token;
+  } catch (err) {
+    console.log('❌ ACCESS TOKEN ERROR');
+
+    if (err.response) {
+      console.log('STATUS:', err.response.status);
+      console.log('DATA:', err.response.data);
+    } else {
+      console.log('ERROR:', err.message);
+    }
+
+    throw new Error('FAILED TO GET MPESA ACCESS TOKEN');
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
   }
 };
 
 /**
+<<<<<<< HEAD
  * Daraja timestamp: YYYYMMDDHHmmss.
  */
 const getTimestamp = () => {
@@ -220,10 +260,85 @@ const stkPush = async ({ phone, amount, orderId, description }) => {
 
     const response = await axios.post(
       `${baseUrl}/mpesa/stkpush/v1/processrequest`,
+=======
+ * =========================
+ * TIMESTAMP
+ * =========================
+ */
+const getTimestamp = () => {
+  const d = new Date();
+
+  const timestamp =
+    d.getFullYear() +
+    String(d.getMonth() + 1).padStart(2, '0') +
+    String(d.getDate()).padStart(2, '0') +
+    String(d.getHours()).padStart(2, '0') +
+    String(d.getMinutes()).padStart(2, '0') +
+    String(d.getSeconds()).padStart(2, '0');
+
+  return timestamp;
+};
+
+/**
+ * =========================
+ * PASSWORD
+ * =========================
+ */
+const generatePassword = (timestamp) => {
+  return Buffer.from(
+    `${process.env.MPESA_SHORTCODE}${process.env.MPESA_PASSKEY}${timestamp}`
+  ).toString('base64');
+};
+
+/**
+ * =========================
+ * STK PUSH (FIXED)
+ * =========================
+ */
+const stkPush = async ({ phone, amount, orderId, description }) => {
+  try {
+    console.log('\n📩 ===== STK PUSH START =====');
+
+    const token = await getAccessToken();
+    const timestamp = getTimestamp();
+    const password = generatePassword(timestamp);
+
+    /**
+     * ✅ FIXED: ALWAYS use production callback from env
+     * (NO local split — this was breaking your Render deployment)
+     */
+    const callbackUrl = process.env.MPESA_CALLBACK_URL;
+
+    if (!callbackUrl) {
+      throw new Error('MPESA_CALLBACK_URL is not set in environment');
+    }
+
+    console.log('🌐 Callback URL:', callbackUrl);
+
+    const payload = {
+      BusinessShortCode: process.env.MPESA_SHORTCODE,
+      Password: password,
+      Timestamp: timestamp,
+      TransactionType: 'CustomerPayBillOnline',
+      Amount: Math.round(amount),
+      PartyA: phone,
+      PartyB: process.env.MPESA_SHORTCODE,
+      PhoneNumber: phone,
+      CallBackURL: callbackUrl,
+      AccountReference: `ORDER-${orderId}`,
+      TransactionDesc: description || 'Payment',
+    };
+
+    console.log('📦 STK Payload Ready');
+
+    const response = await axios.post(
+      `${BASE_URL}/mpesa/stkpush/v1/processrequest`,
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
       payload,
       {
         headers: {
           Authorization: `Bearer ${token}`,
+<<<<<<< HEAD
           'Content-Type': 'application/json',
         },
         timeout: 25000,
@@ -286,13 +401,45 @@ const stkQuery = async (checkoutRequestId) => {
     return response.data;
   } catch (err) {
     if (err.response?.data) return err.response.data; // Daraja uses HTTP 4xx/5xx for "still processing"
+=======
+        },
+        timeout: 20000,
+      }
+    );
+
+    console.log('📲 STK RESPONSE:', response.data);
+
+    if (!response.data || response.data.ResponseCode !== '0') {
+      throw new Error(
+        response.data?.ResponseDescription || 'STK PUSH FAILED'
+      );
+    }
+
+    console.log('✅ STK PUSH SUCCESS');
+
+    return response.data;
+  } catch (err) {
+    console.log('\n❌ MPESA STK ERROR');
+
+    if (err.response) {
+      console.log('STATUS:', err.response.status);
+      console.log('DATA:', err.response.data);
+    } else {
+      console.log('ERROR:', err.message);
+    }
+
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
     throw err;
   }
 };
 
 module.exports = {
   stkPush,
+<<<<<<< HEAD
   stkQuery,
   getAccessToken,
   normalizePhone,
 };
+=======
+};
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c

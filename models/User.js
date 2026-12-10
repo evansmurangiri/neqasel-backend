@@ -42,7 +42,10 @@ const userSchema = new mongoose.Schema({
       amount: Number,
       paidAt: { type: Date, default: Date.now },
       mpesaReceiptNumber: String,
+<<<<<<< HEAD
       orderId: String, // makes the purchase entry idempotent per order
+=======
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
     }
   ],
   createdAt: {

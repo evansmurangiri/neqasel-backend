@@ -1,5 +1,6 @@
 node_modules
 .env
+<<<<<<< HEAD
 private-filesnode_modules/
 .env
 .env.*
@@ -10,3 +11,7 @@ dist/
 build/
 coverage/
 *.log
+=======
+private-files
+>>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
+node_modules/
