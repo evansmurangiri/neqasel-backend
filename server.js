@@ -12,27 +12,34 @@ app.set('trust proxy', 1);
 const allowedOrigins = [
   'http://localhost:5173',
   'https://neqasel-frontend.vercel.app',
-  'https://neqasel-frontend-225wj5j36-evansmurangiris-projects.vercel.app',
 ];
 
-if (process.env.CLIENT_URL_LOCAL) {
-  allowedOrigins.push(process.env.CLIENT_URL_LOCAL);
-}
+// Extra origins, comma-separated, e.g. CLIENT_URLS=https://neqasel.com,https://www.neqasel.com
+[process.env.CLIENT_URL_LOCAL, process.env.CLIENT_URLS]
+  .filter(Boolean)
+  .flatMap((value) => value.split(','))
+  .map((value) => value.trim().replace(/\/$/, ''))
+  .filter(Boolean)
+  .forEach((origin) => allowedOrigins.push(origin));
 
-app.use(express.json());
+// Vercel preview deployments of this project.
+const vercelPreview = /^https:\/\/neqasel-frontend-[a-z0-9-]+-evansmurangiris-projects\.vercel\.app$/;
+
+app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 app.use(
   cors({
-    origin: function (origin, callback) {
+    origin(origin, callback) {
+      // Server-to-server calls (Safaricom callback, MT5 EA, curl) send no Origin.
       if (!origin) return callback(null, true);
 
-      if (allowedOrigins.includes(origin)) {
+      if (allowedOrigins.includes(origin) || vercelPreview.test(origin)) {
         return callback(null, true);
       }
 
-      console.log('Blocked CORS origin:', origin);
-      return callback(null, true);
+      console.warn('Blocked CORS origin:', origin);
+      return callback(null, false);
     },
     credentials: true,
   })
@@ -57,23 +64,22 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// M-Pesa callback debug endpoint
-app.post('/api/mpesa/callback', (req, res) => {
-  console.log('M-PESA CALLBACK RECEIVED:');
-  console.log(JSON.stringify(req.body, null, 2));
-
-  res.json({
-    ResultCode: 0,
-    ResultDesc: 'Accepted',
-  });
-});
-
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({
     success: false,
     message: 'Route not found.',
   });
+});
+
+// Error handler: malformed JSON and unexpected errors return JSON, not an HTML page.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ success: false, message: 'Invalid JSON body.' });
+  }
+  console.error('Unhandled error:', err);
+  return res.status(err.status || 500).json({ success: false, message: 'Server error.' });
 });
 
 const PORT = process.env.PORT || 5000;
@@ -91,7 +97,7 @@ if (require.main === module) {
         console.error('Admin bootstrap failed:', error.message);
       }
 
-      app.listen(PORT, () => {
+      app.listen(PORT, '0.0.0.0', () => {
         console.log(`NeQasel backend running on port ${PORT}`);
       });
     })

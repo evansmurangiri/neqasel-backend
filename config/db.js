@@ -2,8 +2,14 @@
 const mongoose = require('mongoose');
 const dns = require('node:dns');
 
-// Use public DNS servers for MongoDB Atlas SRV lookups.
-dns.setServers(['8.8.8.8', '8.8.4.4']);
+// Only override DNS when asked to (e.g. a local network that cannot resolve
+// Atlas SRV records). Hosting providers like Render resolve them fine.
+// Example: MONGO_DNS_SERVERS=8.8.8.8,8.8.4.4
+if (process.env.MONGO_DNS_SERVERS) {
+  dns.setServers(
+    process.env.MONGO_DNS_SERVERS.split(',').map((server) => server.trim()).filter(Boolean)
+  );
+}
 
 const connectDB = async () => {
   try {

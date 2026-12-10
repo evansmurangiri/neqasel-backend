@@ -1,8 +1,12 @@
-
 {
   "name": "neqasel-backend",
   "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
   "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
