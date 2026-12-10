@@ -1,21 +1,16 @@
+
 {
   "name": "neqasel-backend",
   "version": "1.0.0",
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-<<<<<<< HEAD
     "dev": "nodemon server.js",
     "test": "jest --runInBand --forceExit",
     "create-admin": "node create-admin.js"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",
-=======
-    "dev": "nodemon server.js"
-  },
-  "dependencies": {
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
     "axios": "^1.6.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
@@ -24,7 +19,6 @@
     "google-auth-library": "^10.6.2",
     "jsonwebtoken": "^9.0.2",
     "moment": "^2.30.1",
-<<<<<<< HEAD
     "mongoose": "^8.0.3",
     "multer": "^2.5.0"
   },
@@ -38,11 +32,3 @@
     "testTimeout": 30000
   }
 }
-=======
-    "mongoose": "^8.0.3"
-  },
-  "devDependencies": {
-    "nodemon": "^3.0.2"
-  }
-}
->>>>>>> ca938767c1d93d31d4641313dea0282334e6cd5c
