@@ -13,7 +13,7 @@ const DEFAULTS = [
     key: 'comrades',
     name: 'Comrades Masterset',
     description: 'High-speed EA trading system.',
-    priceKes: 5000,
+    priceKes: 1,
     paypalUsdEnv: 'PAYPAL_PRICE_USD_COMRADES', // initial USD price comes from this env var, if set
     sortOrder: 1,
     theme: 'blue', icon: 'bolt', badge: '', highlight: false, buttonText: 'Access Now',
